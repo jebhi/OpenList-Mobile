@@ -1,7 +1,6 @@
 import 'dart:io';
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:file_picker/file_picker.dart';
 
 import 'package:get/get.dart';
@@ -114,12 +113,6 @@ class SettingsScreen extends StatelessWidget {
                 );
               },
             ),
-            const SizedBox(height: AppDesign.space24),
-          ],
-
-          if (Platform.isIOS && hasLocalCore) ...[
-            _SectionHeader(title: 'iOS'),
-            const _BackgroundKeepAliveSwitch(),
             const SizedBox(height: AppDesign.space24),
           ],
 
@@ -782,60 +775,6 @@ class _SettingsTile extends StatelessWidget {
           : null,
       trailing: const Icon(Icons.chevron_right),
       onTap: onTap,
-    );
-  }
-}
-
-
-/// Personal sideload experiment; never enabled without user action.
-class _BackgroundKeepAliveSwitch extends StatefulWidget {
-  const _BackgroundKeepAliveSwitch();
-
-  @override
-  State<_BackgroundKeepAliveSwitch> createState() => _BackgroundKeepAliveSwitchState();
-}
-
-class _BackgroundKeepAliveSwitchState extends State<_BackgroundKeepAliveSwitch> {
-  static const _channel = MethodChannel('openlist/background_keepalive');
-  bool _enabled = false;
-  bool _busy = true;
-
-  @override
-  void initState() {
-    super.initState();
-    _load();
-  }
-
-  Future<void> _load() async {
-    try {
-      final enabled = await _channel.invokeMethod<bool>('getEnabled') ?? false;
-      if (mounted) setState(() { _enabled = enabled; _busy = false; });
-    } catch (_) {
-      if (mounted) setState(() { _busy = false; });
-    }
-  }
-
-  Future<void> _set(bool enabled) async {
-    setState(() { _busy = true; });
-    try {
-      await _channel.invokeMethod<void>('setEnabled', enabled);
-      if (mounted) setState(() { _enabled = enabled; });
-    } catch (e) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e')));
-    } finally {
-      if (mounted) setState(() { _busy = false; });
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final zh = Localizations.localeOf(context).languageCode == 'zh';
-    return SwitchListTile(
-      secondary: const Icon(Icons.headphones),
-      title: Text(zh ? '后台保活（实验）' : 'Background keep-alive (experimental)'),
-      subtitle: Text(zh ? '使用静音音频混音保持本地服务运行；可能增加耗电。' : 'Uses silent mixed audio while the local server is in the background; may increase battery use.'),
-      value: _enabled,
-      onChanged: _busy ? null : _set,
     );
   }
 }

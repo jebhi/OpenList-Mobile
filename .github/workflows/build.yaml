@@ -83,34 +83,74 @@ jobs:
       - name: Resolve Flutter dependencies
         run: flutter pub get
 
-      - name: Build unsigned iOS app
+      - name: Build release iOS app
         env:
           BUILD_VERSION_NAME: v4.2.9-keepalive
         run: |
           set -euo pipefail
           flutter build ios --release --no-codesign --build-number "$(date +%y%m%d%H)"
 
+      - name: Archive with the original Xcode scheme
+        run: |
+          set -euo pipefail
+          xcodebuild -workspace ios/Runner.xcworkspace -scheme Runner \
+            -configuration Release -sdk iphoneos \
+            -archivePath "$RUNNER_TEMP/OpenList.xcarchive" archive \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY=""
+
+      - name: Sign every embedded binary and validate archive
+        run: |
+          set -euo pipefail
+          app="$RUNNER_TEMP/OpenList.xcarchive/Products/Applications/Runner.app"
+          test -f "$app/Runner"
+          /usr/libexec/PlistBuddy -c 'Print :UIBackgroundModes:0' "$app/Info.plist" | grep -x audio
+          test -f "$app/Frameworks/App.framework/App"
+          test -f "$app/Frameworks/Flutter.framework/Flutter"
+          # Ad-hoc signatures provide valid code signature structures for re-signing.
+          # These are NOT a device provisioning profile or Apple distribution certificate.
+          while IFS= read -r -d '' code; do
+            codesign --force --sign - --timestamp=none "$code"
+            codesign --verify --strict "$code"
+          done < <(find "$app/Frameworks" -depth \( -name '*.framework' -type d -o -name '*.dylib' -type f \) -print0)
+          codesign --force --sign - --timestamp=none "$app"
+          codesign --verify --deep --strict --verbose=2 "$app"
+          otool -l "$app/Runner" | grep -A3 LC_CODE_SIGNATURE
+          python3 - "$app" <<'PY'
+          import pathlib, subprocess, sys
+          app = pathlib.Path(sys.argv[1])
+          bins = [app / "Runner"]
+          bins += [p / p.stem for p in (app / "Frameworks").glob("*.framework")]
+          for binary in bins:
+              assert binary.is_file(), binary
+              out = subprocess.check_output(["otool", "-L", str(binary)], text=True)
+              for line in out.splitlines()[1:]:
+                  dep = line.strip().split(" (", 1)[0]
+                  if dep.startswith("@rpath/") and ".framework/" in dep:
+                      assert (app / "Frameworks" / dep[len("@rpath/"):]).is_file(), (binary, dep)
+          print("All embedded framework dependencies present")
+          PY
+
       - name: Package and verify IPA
         run: |
           set -euo pipefail
-          APP_PATH=build/ios/iphoneos/Runner.app
-          if [ ! -d "$APP_PATH" ]; then
-            APP_PATH="$(find build/ios -type d -name Runner.app -print -quit)"
-          fi
-          test -d "$APP_PATH"
-          /usr/libexec/PlistBuddy -c 'Print :UIBackgroundModes:0' "$APP_PATH/Info.plist" | grep -x audio
+          app="$RUNNER_TEMP/OpenList.xcarchive/Products/Applications/Runner.app"
           mkdir -p "$GITHUB_WORKSPACE/build/ios/ipa"
           tmp="$(mktemp -d)"
           mkdir -p "$tmp/Payload"
-          cp -R "$APP_PATH" "$tmp/Payload/"
-          (cd "$tmp" && zip -qry "$GITHUB_WORKSPACE/build/ios/ipa/OpenList-Mobile-KeepAlive.ipa" Payload/)
+          ditto "$app" "$tmp/Payload/Runner.app"
+          if [ -d "$RUNNER_TEMP/OpenList.xcarchive/dSYMs" ]; then
+            # dSYMs are intentionally kept separate from the installable bundle.
+            echo "Archive debug symbols are not required for installing the IPA."
+          fi
+          (cd "$tmp" && zip -qry -y "$GITHUB_WORKSPACE/build/ios/ipa/OpenList-Mobile-KeepAlive.ipa" Payload/)
           unzip -tq build/ios/ipa/OpenList-Mobile-KeepAlive.ipa
+          ls -lh build/ios/ipa/OpenList-Mobile-KeepAlive.ipa
           rm -rf "$tmp"
 
       - name: Upload IPA
         uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4
         with:
-          name: OpenList-Mobile-iOS-KeepAlive
+          name: OpenList-Mobile-iOS-KeepAlive-v2
           path: build/ios/ipa/OpenList-Mobile-KeepAlive.ipa
           if-no-files-found: error
           retention-days: 30

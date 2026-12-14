@@ -1,4 +1,5 @@
 #!/bin/bash
+set -o pipefail
 
 # Build version information
 builtAt="${OPENLIST_BUILT_AT:-$(date +'%F %T %z')}"

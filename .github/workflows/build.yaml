@@ -14,6 +14,10 @@ on:
 
   workflow_dispatch:
     inputs:
+      build_android:
+        description: Also build and test Android
+        type: boolean
+        default: false
       upload_to_app_store:
         description: Upload the iOS build to App Store Connect
         required: false
@@ -87,8 +91,11 @@ jobs:
   libs:
     name: Build OpenList Libraries
     uses: ./.github/workflows/build_openlist.yaml
+    with:
+      build_android: ${{ inputs.build_android == true }}
 
   android:
+    if: inputs.build_android == true
     name: Build OpenList Android APK (Dev)
     needs: [version, libs]
     runs-on: ubuntu-latest
@@ -204,6 +211,7 @@ jobs:
   # Instrumented tests need a booted emulator, so they run in their own job
   # next to the APK build instead of slowing it down.
   android_test:
+    if: inputs.build_android == true
     name: Android Instrumented Tests
     needs: [libs]
     runs-on: ubuntu-latest

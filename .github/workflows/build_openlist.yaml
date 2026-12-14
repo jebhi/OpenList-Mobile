@@ -3,12 +3,20 @@ name: Build OpenList Libraries
 on:
   workflow_dispatch:
     inputs:
+      build_android:
+        description: Also build Android bindings
+        type: boolean
+        default: false
       use_cache:
         description: Reuse bindings built from the same sources and upstream tag
         type: boolean
         default: true
   workflow_call:
     inputs:
+      build_android:
+        description: Also build Android bindings
+        type: boolean
+        default: false
       use_cache:
         description: Reuse bindings built from the same sources and upstream tag
         type: boolean
@@ -47,7 +55,7 @@ jobs:
           GIT_REPO="https://github.com/OpenListTeam/OpenList.git"
           OPENLIST_VERSION=$(git -c 'versionsort.suffix=-' ls-remote --exit-code --refs --sort='version:refname' --tags $GIT_REPO | tail -n 1 | cut -d'/' -f3)
           OPENLIST_GIT_COMMIT=$(git ls-remote $GIT_REPO "refs/tags/${OPENLIST_VERSION}" | cut -f1 | cut -c1-7)
-          OPENLIST_WEB_VERSION=$(curl -fsSL --max-time 10 "https://api.github.com/repos/OpenListTeam/OpenList-Frontend/releases/latest" | grep "tag_name" | head -n 1 | awk -F ":" '{print $2}' | sed 's/"//g;s/,//g;s/ //g' || echo "rolling")
+          OPENLIST_WEB_VERSION=v4.2.10
           OPENLIST_BUILT_AT=$(date +'%F %T %z')
           OPENLIST_GO_VERSION=$(curl -fsSL https://raw.githubusercontent.com/OpenListTeam/OpenList/main/.github/workflows/release.yml | sed -nE "s/^[[:space:]]*go-version:[[:space:]]*['\"]?([^'\"[:space:]]+)['\"]?[[:space:]]*$/\1/p" | head -n 1)
           if [ -z "$OPENLIST_GO_VERSION" ]; then
@@ -61,7 +69,19 @@ jobs:
           echo "openlist_web_version=${OPENLIST_WEB_VERSION}" >> $GITHUB_OUTPUT
           echo "openlist_built_at=${OPENLIST_BUILT_AT}" >> $GITHUB_OUTPUT
 
+      - name: Download pinned iOS web assets
+        run: |
+          curl --fail --show-error --silent --location --retry 5 --retry-all-errors --connect-timeout 20 --max-time 180 -o ios-web-dist.tar.gz https://github.com/OpenListTeam/OpenList-Frontend/releases/download/v4.2.10/openlist-frontend-dist-v4.2.10.tar.gz
+          echo "4e137046ef350ca847bff145824ed2ffe9948a05c39a6e269b80c69eb13fc636  ios-web-dist.tar.gz" | sha256sum --check
+      - name: Upload iOS web assets
+        uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5
+        with:
+          name: ios-web-dist-v4.2.10
+          path: ios-web-dist.tar.gz
+          if-no-files-found: error
+
   build_android:
+    if: inputs.build_android == true
     name: Build OpenList Android AAR
     needs: [version]
     runs-on: ubuntu-latest
@@ -166,6 +186,12 @@ jobs:
         with:
           go-version: ${{ needs.version.outputs.go_version }}
 
+      - name: Download iOS web assets from Linux job
+        if: steps.cache.outputs.cache-hit != 'true'
+        uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5
+        with:
+          name: ios-web-dist-v4.2.10
+          path: openlist-lib/scripts
       - name: Download OpenList Source Code
         if: steps.cache.outputs.cache-hit != 'true'
         run: |

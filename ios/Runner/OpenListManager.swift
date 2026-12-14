@@ -274,7 +274,9 @@ class OpenListManager: NSObject {
     private func notifyStatus() {
         let s = status()
         DispatchQueue.main.async {
-            guard let api = (UIApplication.shared.delegate as? AppDelegate)?.eventAPI else { return }
+            let delegate = UIApplication.shared.delegate as? AppDelegate
+            delegate?.refreshBackgroundKeepAlive()
+            guard let api = delegate?.eventAPI else { return }
             api.onServiceStatusChanged(isRunning: s.running) { _ in }
             api.onServerStatus(status: s) { _ in }
         }
